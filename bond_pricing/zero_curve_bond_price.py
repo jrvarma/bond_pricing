@@ -241,7 +241,7 @@ def make_zero_price_fun(flat_curve=None,
         if max_maturity is None:
             max_maturity = max(t)
         par_at_coupon_dates = interpolate(
-            t, r, arange(ceil(max_maturity*freq))+1)
+            t, r, (arange(ceil(max_maturity*freq))+1)/freq)
     if par_at_coupon_dates is not None:
         zero_at_coupon_dates = par_yld_to_zero(par_at_coupon_dates,
                                                freq)['zero_yields']
@@ -257,7 +257,7 @@ def make_zero_price_fun(flat_curve=None,
         if max_maturity is None:
             max_maturity = max(t)
         zero_at_coupon_dates = interpolate(
-            t, r, arange(ceil(max_maturity*freq))+1)
+            t, r, (arange(ceil(max_maturity*freq))+1)/freq)
     zero_at_coupon_dates = equiv_rate(zero_at_coupon_dates,
                                       from_freq=freq, to_freq=np.inf)
     t = arange(len(zero_at_coupon_dates) + 1) / freq
