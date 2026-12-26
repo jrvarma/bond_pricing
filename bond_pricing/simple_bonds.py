@@ -16,6 +16,7 @@ Maturity can alternatively be given in years by setting `settle`
 to `None`. The trade/settlement date is then year 0.
 
 """
+import numpy as np
 from numpy import array, where, vectorize, float64, ceil
 import pandas as pd
 from bond_pricing.utils import (
@@ -370,6 +371,16 @@ def bond_duration(settle=None, cpn=0, mat=1, yld=0, freq=2,
     ...               yld=[7e-2, 8.8843e-2]).round(8)
     array([6.88872548, 6.67870867])
 
+    >>> bond_duration(cpn=.05, mat=10, freq=1,
+    ...               yld=[-1e-10, 0, 1e-10, .10]).round(8)
+    array([8.5       , 8.5       , 8.5       , 7.66086256])
+
+    >>> bond_duration(cpn=.05, mat=[0, 1], freq=1, yld=0).round(8)
+    array([0., 1.])
+
+    >>> round(bond_duration(cpn=.05, mat=10, freq=1, modified=True).item(), 8)
+    8.5
+
     """
     # consider a bond which has just paid a coupon
     # decompose it as a portfolio of three positions
@@ -399,8 +410,29 @@ def bond_duration(settle=None, cpn=0, mat=1, yld=0, freq=2,
     c = cpn/freq
     T = res['n']
     # T += where(res['accrual_fraction'] > 0, 1, 0)
-    F = (1+y)**T
-    dur = (1+y)/y - (1+y + T*(c/R-y)) / (c*(F-1)/R + y)
+    # The closed form subtracts two terms of order 1/y near zero.
+    # For these yields, take the PV-weighted mean of payment times.
+    y, c, R, T = np.broadcast_arrays(y, c, R, T)
+    near_zero = np.abs(y) < 1e-4
+    dur = np.empty(y.shape, dtype=float)
+    if np.any(near_zero):
+        def weighted_time(rate, coupon, redemption, periods):
+            if periods == 0:
+                return 0.0
+            if not np.isfinite(periods) or periods < 0:
+                return np.nan
+            t = np.arange(1, periods + 1)
+            flows = np.full(t.size, coupon, dtype=float)
+            flows[-1] += redemption
+            pv = flows / (1 + rate)**t
+            return np.dot(t, pv) / pv.sum()
+
+        dur[near_zero] = vectorize(weighted_time)(
+            y[near_zero], c[near_zero], R[near_zero], T[near_zero])
+    regular = ~near_zero
+    r, cost, n = y[regular], c[regular] / R[regular], T[regular]
+    F = (1+r)**n
+    dur[regular] = (1+r)/r - (1+r + n*(cost-r)) / (cost*(F-1) + r)
     # now we subtract the fractional coupon period
     dur -= res['accrual_fraction']
     # then we convert to years
