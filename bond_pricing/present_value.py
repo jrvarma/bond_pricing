@@ -433,10 +433,10 @@ def annuity_instalment(rate, n_periods=np.inf, pv=None, fv=None,
 
     """
     if fv is None:
-        pv = pv or 1
+        pv = 1 if pv is None else pv
         fv = 0
     else:
-        pv = pv or 0
+        pv = 0 if pv is None else pv
     fv, pv, n_periods = array(fv), array(pv), array(n_periods)
     r = equiv_rate(rate, comp_freq, cf_freq)/cf_freq
     reqd_annuity_pv = pv / where(immediate_start, 1 + r, 1) + (
@@ -493,15 +493,15 @@ def annuity_periods(rate, instalment=1, pv=None, fv=None,
 
 """
     if fv is None:
-        pv = pv or 1
+        pv = 1 if pv is None else pv
         fv = 0
     else:
-        pv = pv or 0
+        pv = 0 if pv is None else pv
     fv, pv, instalment, terminal_payment = (
         array(fv), array(pv), array(instalment), array(terminal_payment))
     # if immediate_start
     # makes it a deferred annuity (with one less period)
-    pv -= where(immediate_start, instalment, 0)
+    pv = pv - where(immediate_start, instalment, 0)
     # pv + fv * df
     #   = terminal_payment * df + instalment * (1 - df) / r
     # pv + fv * df
@@ -518,8 +518,9 @@ def annuity_periods(rate, instalment=1, pv=None, fv=None,
     perpetuity = instalment / r
     df = np.divide(perpetuity - pv, fv - terminal_payment + perpetuity)
     n = where(r == 0,
-              (pv + fv) / instalment,
-              where((df < 0) | (df > 1),
+              (pv + fv - terminal_payment) / instalment,
+              where((df < 0) | (r <= -1) | ((df > 1) & (r > 0)) |
+                    ((df < 1) & (r < 0)),
                     np.nan,
                     where(df == 0,
                           np.inf,
@@ -531,7 +532,7 @@ def annuity_periods(rate, instalment=1, pv=None, fv=None,
     # if the result is close to an integer, then round to the integer
     # the tolerance for this is given by round2int_digits
     return where(np.abs(n - n.round(0)) < 10**-round2int_digits,
-                 n.round(0).astype(int), n)[()]
+                 n.round(0), n)[()]
 
 
 def annuity_rate(n_periods=np.inf, instalment=1, pv=None, fv=None,
@@ -677,7 +678,9 @@ def annuity_instalment_breakup(
     2      144.832199        3406.846133
 
     """
-    fv, pv, n_periods = array(fv), array(pv), array(n_periods)
+    if pv is None:
+        pv = 1 if fv is None else 0
+    pv, n_periods = array(pv), array(n_periods)
     cf_freq, comp_freq = array(cf_freq), array(comp_freq)
     period_no = array(period_no)
     assert (np.all(period_no > 0) and
@@ -686,22 +689,28 @@ def annuity_instalment_breakup(
             np.all(period_no.astype(int) == period_no)
             ), "Invalid period_no"
     instalment = annuity_instalment(
-        rate=rate, n_periods=n_periods, pv=pv,
+        rate=rate, n_periods=n_periods, pv=pv, fv=fv,
+        terminal_payment=terminal_payment,
         immediate_start=immediate_start, cf_freq=cf_freq,
         comp_freq=comp_freq)
     r = equiv_rate(rate, comp_freq, cf_freq)/cf_freq
-    df = (1 + r)**(period_no-1)
+    # With an immediate first payment, only k-2 intervals have
+    # elapsed at the opening of period k (none for k=1).
+    elapsed = np.maximum(period_no - 1 - where(immediate_start, 1, 0), 0)
+    df = (1 + r)**elapsed
     opening_principal = pv * df - annuity_fv(
         rate=rate, n_periods=period_no-1, instalment=instalment,
         immediate_start=immediate_start,
         cf_freq=cf_freq, comp_freq=comp_freq)
+    interest = where(np.logical_and(immediate_start, period_no == 1),
+                     0., opening_principal * r)[()]
     result = {"Period No": period_no[()],
               "Opening Principal": opening_principal,
               "Instalment": instalment,
-              "Interest Part": opening_principal * r,
-              "Principal Part": instalment - opening_principal * r,
+              "Interest Part": interest,
+              "Principal Part": instalment - interest,
               "Closing Principal":
-              opening_principal + opening_principal * r - instalment}
+              opening_principal + interest - instalment}
     if return_dataframe:
         return dict_to_dataframe(result)
     else:
