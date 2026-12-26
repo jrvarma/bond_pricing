@@ -575,18 +575,25 @@ def annuity_rate(n_periods=np.inf, instalment=1, pv=None, fv=None,
     >>> annuity_rate(n_periods=[9, 10, 15], instalment=100, pv=1000).round(8)
     array([-0.0205697 ,  0.        ,  0.05556497])
 
+    >>> annuity_rate(n_periods=1, instalment=210, pv=100,
+    ...              fv=[0, 100, 120]).round(8)
+    array([ 1.1,  0.1, -0.1])
+
+    >>> round(annuity_rate(n_periods=2, instalment=100, fv=210).item(), 8)
+    0.1
+
     >>> annuity_rate(instalment=100, pv=1000,
     ... immediate_start=[False, True]).round(8)
     array([0.1       , 0.11111111])
 
     """
     if fv is None:
-        pv = pv or 1
+        pv = 1 if pv is None else pv
         fv = 0
     else:
-        pv = pv or 0
+        pv = 0 if pv is None else pv
 
-    def one_rate(n_periods, instalment, pv, terminal_payment,
+    def one_rate(n_periods, instalment, pv, fv, terminal_payment,
                  immediate_start, cf_freq, comp_freq):
         if (n_periods == np.inf):
             periodic_rate = instalment / (
@@ -594,16 +601,18 @@ def annuity_rate(n_periods=np.inf, instalment=1, pv=None, fv=None,
             return equiv_rate(periodic_rate * cf_freq, cf_freq, comp_freq)
 
         def f(r):
+            # FV is measured on the last payment date, just like
+            # terminal_payment. Move it to the cash-flow side.
             return annuity_pv(
                 r, n_periods=n_periods, instalment=instalment,
-                terminal_payment=terminal_payment,
+                terminal_payment=terminal_payment - fv,
                 immediate_start=immediate_start, cf_freq=cf_freq,
                 comp_freq=comp_freq) - pv
 
         return newton_wrapper(f, r_guess)
 
     return vectorize(one_rate)(
-        n_periods=n_periods, instalment=instalment, pv=pv,
+        n_periods=n_periods, instalment=instalment, pv=pv, fv=fv,
         terminal_payment=terminal_payment,
         immediate_start=immediate_start, cf_freq=cf_freq,
         comp_freq=comp_freq)[()]
